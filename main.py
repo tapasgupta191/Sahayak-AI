@@ -1,51 +1,45 @@
 import ollama
 import json
+import re
 
-# Instructions for entity extraction
+
+# 1. Customer state
+
+customer_state = {
+    "name": None,
+    "vehicle": None,
+    "date": None,
+    "time": None
+}
+
+
+# 2. LLM instructions
+
 system_prompt = """
 You are an information extraction system.
 
-Extract the following information from the customer message:
-
-1. name
-2. vehicle
-3. date
-4. time
+Extract only the customer's name and vehicle model.
 
 Rules:
-- Return only JSON.
-- Extract only explicitly provided information.
-- Use null for missing information.
-- Never invent customer information.
-- Convert time into 24-hour HH:MM format.
-- Preserve relative dates such as tomorrow.
-- Return all four fields.
+1. Extract only explicitly mentioned information.
+2. Never invent information.
+3. Return null for missing information.
+4. Preserve the original name and vehicle spelling.
+5. Return only JSON.
+6. Do not extract dates or times.
 
-Example:
+Required format:
 
-Input: My name is Rahul and I need service tomorrow at 2 PM.
-
-Output:
 {
-    "name": "Rahul",
-    "vehicle": null,
-    "date": "tomorrow",
-    "time": "14:00"
+    "name": null,
+    "vehicle": null
 }
 """
 
-# Test customer messages
-test_messages = [
-    "Hello, my name is Tapas.",
-    "I own a Honda City.",
-    "I want to book a service tomorrow at 11 AM.",
-    "Actually change the time to 3 PM.",
-    "Mera naam Rohit hai aur meri car Hyundai Creta hai.",
-    "Kal subah 10 baje servicing karwani hai.",
-    "How much will servicing cost?"
-]
 
-for user_message in test_messages:
+# 3. LLM-based extraction
+
+def extract_entities(user_message):
 
     response = ollama.chat(
         model="qwen2.5:3b",
@@ -65,31 +59,249 @@ for user_message in test_messages:
 
         options={
             "temperature": 0,
-            "num_predict": 120
+            "num_predict": 80
         }
     )
 
-    print("\n" + "=" * 50)
-
-    print("Customer:", user_message)
-
     try:
-        extracted_data = json.loads(response.message.content)
+        data = json.loads(response.message.content)
 
-        print("Extracted Information:")
+        if isinstance(data, dict):
+            return data
 
-        print(json.dumps(extracted_data, indent=4))
+        return {}
 
     except json.JSONDecodeError:
-        print("Invalid JSON received")
-        print(response.message.content)
+        print("Invalid JSON received.")
+        return {}
 
-    print("\nInput tokens:", response.prompt_eval_count)
 
-    print("Output tokens:", response.eval_count)
+# 4. Rule-based date extraction
 
-    print("Load time:",
-          round(response.load_duration / 1e9, 3))
+def extract_date(user_message):
 
-    print("Total time:",
-          round(response.total_duration / 1e9, 3))
+    text = user_message.lower()
+
+    if re.search(r"\bday after tomorrow\b", text):
+        return "day after tomorrow"
+
+    if re.search(r"\b(tomorrow|kal)\b", text):
+        return "tomorrow"
+
+    if re.search(r"\b(today|aaj)\b", text):
+        return "today"
+
+    return None
+
+
+# 5. Rule-based time extraction
+
+def extract_time(user_message):
+
+    text = user_message.lower()
+
+    # English time: 8 AM, 3 PM, 10:30 AM
+
+    match = re.search(
+        r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b",
+        text
+    )
+
+    if match:
+
+        hour = int(match.group(1))
+
+        minute = int(match.group(2) or 0)
+
+        period = match.group(3)
+
+        if not 1 <= hour <= 12:
+            return None
+
+        if not 0 <= minute <= 59:
+            return None
+
+        if period == "pm" and hour != 12:
+            hour += 12
+
+        if period == "am" and hour == 12:
+            hour = 0
+
+        return f"{hour:02d}:{minute:02d}"
+
+    # Hinglish time: subah 10 baje
+
+    match = re.search(
+        r"\b(subah|dopahar|shaam|sham|raat)\s+(\d{1,2})\s*baje\b",
+        text
+    )
+
+    if match:
+
+        period = match.group(1)
+
+        hour = int(match.group(2))
+
+        if not 1 <= hour <= 12:
+            return None
+
+        if period in ["dopahar", "shaam", "sham", "raat"]:
+
+            if hour != 12:
+                hour += 12
+
+        if period == "raat" and hour == 12:
+            hour = 0
+
+        return f"{hour:02d}:00"
+
+    # 24-hour format: 15:30
+
+    match = re.search(
+        r"\b([01]\d|2[0-3]):([0-5]\d)\b",
+        text
+    )
+
+    if match:
+        return match.group(0)
+
+    return None
+
+
+# 6. Business-hours validation
+
+def validate_time(time_value):
+
+    if time_value is None:
+        return False
+
+    return "09:00" <= time_value < "18:00"
+
+
+# 7. Update customer details
+
+def update_state(extracted_data, user_message):
+
+    for key in ["name", "vehicle"]:
+
+        value = extracted_data.get(key)
+
+        if not isinstance(value, str):
+            continue
+
+        value = value.strip()
+
+        if value.lower() in ["", "null", "none"]:
+            continue
+
+        if value.lower() in user_message.lower():
+            customer_state[key] = value
+
+    date = extract_date(user_message)
+
+    if date is not None:
+        customer_state["date"] = date
+
+    time_value = extract_time(user_message)
+
+    if time_value is not None:
+
+        if validate_time(time_value):
+            customer_state["time"] = time_value
+
+        else:
+            customer_state["time"] = None
+            return False
+
+    return True
+
+
+# 8. Identify missing fields
+
+def get_next_question():
+
+    if customer_state["name"] is None:
+        return "Aapka naam kya hai?"
+
+    if customer_state["vehicle"] is None:
+        return "Aapki car ka model kya hai?"
+
+    if customer_state["date"] is None:
+        return "Aap kis din servicing karwana chahenge?"
+
+    if customer_state["time"] is None:
+        return "Aap kis time appointment chahenge?"
+
+    return None
+
+
+# 9. Interactive application
+
+print("AI Car Service Assistant")
+print("Type 'exit' to end the conversation.")
+
+while True:
+
+    user_message = input("\nYou: ").strip()
+
+    if user_message.lower() == "exit":
+        print("Conversation ended.")
+        break
+
+    if not user_message:
+        continue
+
+    # LLM extraction
+    extracted_data = extract_entities(user_message)
+
+    print("\nLLM Extracted Data:")
+    print(json.dumps(extracted_data, indent=4))
+
+    # Rule-based extraction
+    print("\nRule-Based Extraction:")
+
+    print("Date:", extract_date(user_message))
+    print("Time:", extract_time(user_message))
+
+    # Update state
+    valid = update_state(extracted_data, user_message)
+
+    print("\nCurrent Customer State:")
+
+    print(json.dumps(customer_state, indent=4))
+
+    # Reject invalid appointment hours
+    if not valid:
+
+        print(
+            "\nAI: Sorry sir, hum 9 AM se 6 PM tak "
+            "open hain. Koi doosra time bataiye."
+        )
+
+        continue
+
+    # Ask for missing details
+    question = get_next_question()
+
+    if question:
+
+        print("\nAI:", question)
+
+        continue
+
+    # Display summary
+
+    print("\n--- Appointment Summary ---")
+
+    print("Name:", customer_state["name"])
+
+    print("Vehicle:", customer_state["vehicle"])
+
+    print("Date:", customer_state["date"])
+
+    print("Time:", customer_state["time"])
+
+    print(
+        "\nAI: Aapki details mil gayi hain. "
+        "Abhi slot availability check karna baaki hai."
+    )
