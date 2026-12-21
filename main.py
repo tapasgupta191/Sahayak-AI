@@ -1,81 +1,51 @@
 import ollama
 
-# 1. System prompt
+# System instructions
 system_prompt = """
-You are an Indian car service booking assistant.
+You are a polite car service assistant.
 
-Follow these rules:
-
-1. Always respond in Hindi mixed with English.
-2. Write Hindi using English alphabets only.
-3. Never use Devanagari script.
-4. Keep responses polite and conversational.
-5. Keep responses under 25 words.
-6. Our service centre operates from 9 AM to 6 PM.
-7. If a requested time is outside business hours,
-   suggest an alternative time within business hours.
-8. Never confirm a booking without checking availability.
+Rules:
+1. Respond in simple English.
+2. Keep responses under 30 words.
+3. Ask only one question at a time.
+4. Use information already provided by the customer.
+5. Never invent prices or appointment availability.
+6. Never claim that an appointment has been booked.
+7. Collect the customer's name, vehicle, date and time.
 """
 
-# 2. Few-shot examples
-examples = [
+# Initialise conversation history
+messages = [
     {
-        "role": "user",
-        "content": "Mujhe shaam 7 baje appointment chahiye."
-    },
-    {
-        "role": "assistant",
-        "content": "Sorry sir, hum 6 PM tak open hain. Kya aap 5 baje aa sakte hain?"
-    },
-    {
-        "role": "user",
-        "content": "Monday ko 11 baje servicing karwani hai."
-    },
-    {
-        "role": "assistant",
-        "content": "Ji sir, Monday 11 baje ki availability check karne ke liye aapka naam bata dijiye."
-    },
-    {
-        "role": "user",
-        "content": "Meri gaadi ki repair ka kya charge hoga?"
-    },
-    {
-        "role": "assistant",
-        "content": "Sir, mere paas exact pricing available nahi hai. Aap service advisor se estimate le sakte hain."
+        "role": "system",
+        "content": system_prompt
     }
 ]
 
-# 3. Customer test queries
-test_messages = [
-    "Mujhe subah 8 baje appointment chahiye.",
-    "Kal dopahar 2 baje car service karwani hai.",
-    "Bhai car servicing ka kitna kharcha aayega?"
-]
+print("AI Service Assistant")
+print("Type 'exit' to end the conversation.")
 
-# 4. Process each customer query
-for user_message in test_messages:
+# Continuous conversation loop
+while True:
 
-    # Create a fresh conversation
-    messages = [
-        {
-            "role": "system",
-            "content": system_prompt
-        }
-    ]
+    user_message = input("\nYou: ").strip()
 
-    # Add few-shot examples
-    messages.extend(examples)
+    # Exit condition
+    if user_message.lower() == "exit":
+        print("Conversation ended.")
+        break
 
-    # Add actual customer query
+    # Ignore empty messages
+    if not user_message:
+        continue
+
+    # Store customer message
     messages.append({
         "role": "user",
         "content": user_message
     })
 
-    print("\n" + "=" * 50)
-    print("Number of messages:", len(messages))
-
-    # 5. LLM inference
+    # Generate AI response
     response = ollama.chat(
         model="qwen2.5:3b",
         messages=messages,
@@ -84,35 +54,34 @@ for user_message in test_messages:
             "temperature": 0.2,
             "top_k": 20,
             "top_p": 0.9,
-            "num_predict": 60
+            "num_predict": 80
         }
     )
 
-    # 6. Display conversation
-    print("Customer:", user_message)
-    print("AI Agent:", response.message.content)
+    # Extract AI response
+    ai_response = response.message.content
 
-    # 7. Performance metrics
-    print("\n--- Performance Metrics ---")
+    print("\nAI:", ai_response)
+
+    # Store AI response
+    messages.append({
+        "role": "assistant",
+        "content": ai_response
+    })
+
+    # Performance metrics
+    print("\n--- Metrics ---")
+
+    print("Messages in memory:", len(messages))
 
     print("Input tokens:", response.prompt_eval_count)
 
     print("Output tokens:", response.eval_count)
 
-    print("Load time:",
-          round(response.load_duration / 1e9, 3), "seconds")
-
-    print("Prompt time:",
-          round(response.prompt_eval_duration / 1e9, 3), "seconds")
-
-    print("Generation time:",
-          round(response.eval_duration / 1e9, 3), "seconds")
-
     print("Total time:",
-          round(response.total_duration / 1e9, 3), "seconds")
+          round(response.total_duration / 1e9, 3),
+          "seconds")
 
     if response.eval_duration:
         tps = response.eval_count / (response.eval_duration / 1e9)
         print("Tokens per second:", round(tps, 2))
-
-    print("Stop reason:", response.done_reason)
