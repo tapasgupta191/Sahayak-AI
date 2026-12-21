@@ -1,0 +1,29 @@
+message,actual_intent,predicted_intent,correct
+I want to book a car service.,book_appointment,book_appointment,True
+Mujhe servicing karwani hai.,book_appointment,book_appointment,True
+Schedule a service for tomorrow.,book_appointment,book_appointment,True
+Kal appointment book kardo.,book_appointment,book_appointment,True
+Change my existing appointment.,reschedule_appointment,reschedule_appointment,True
+Meri booking ka time change kardo.,reschedule_appointment,reschedule_appointment,True
+Move my appointment to Friday.,reschedule_appointment,reschedule_appointment,True
+I want to postpone my booking.,reschedule_appointment,reschedule_appointment,True
+Cancel my appointment.,cancel_appointment,cancel_appointment,True
+Meri booking cancel kardo.,cancel_appointment,cancel_appointment,True
+Please remove my existing booking.,cancel_appointment,cancel_appointment,True
+I want to cancel my service booking.,cancel_appointment,cancel_appointment,True
+How much does servicing cost?,price_inquiry,price_inquiry,True
+Kitna kharcha aayega?,price_inquiry,price_inquiry,True
+What are your service charges?,price_inquiry,price_inquiry,True
+Service ka price kya hai?,price_inquiry,price_inquiry,True
+My name is Tapas.,provide_details,provide_details,True
+I own a Honda City.,provide_details,provide_details,True
+Mera naam Rahul hai.,provide_details,provide_details,True
+My car is a Hyundai Creta.,provide_details,provide_details,True
+Please end this call.,end_conversation,end_conversation,True
+I am not interested.,end_conversation,end_conversation,True
+Abhi baat nahi karni.,end_conversation,end_conversation,True
+Please do not call me again.,end_conversation,end_conversation,True
+What is the weather today?,other,other,True
+Who is the president of India?,other,other,True
+Tell me a joke.,other,other,True
+What is machine learning?,other,other,True

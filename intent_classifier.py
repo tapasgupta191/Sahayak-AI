@@ -81,41 +81,101 @@ df = pd.DataFrame(
 # 4. Classification prompt
 
 system_prompt = """
-You are an intent classification system
-for a car service customer support assistant.
+You are an intent classification system for an
+automobile service centre.
 
-Classify the customer message into exactly
-one of the following categories:
+Classify each customer message into exactly
+one of seven categories.
 
-book_appointment:
-Customer wants to create a new appointment.
+Understand English, Hindi and Hinglish.
 
-reschedule_appointment:
-Customer wants to change an existing appointment.
+CATEGORIES:
 
-cancel_appointment:
-Customer wants to cancel an existing appointment.
+1. book_appointment
 
-price_inquiry:
-Customer asks about price, cost or charges.
+Customer wants a new service or appointment.
+This includes implicit requests for servicing,
+even when the word booking is absent.
 
-provide_details:
-Customer provides personal or vehicle information.
+2. reschedule_appointment
 
-end_conversation:
-Customer wants to stop the conversation
-or is not interested.
+Customer wants to modify an existing booking,
+including its date or time.
 
-other:
-The message does not belong to any category above.
+3. cancel_appointment
 
-Rules:
-- Understand both English and Hinglish.
-- Return only the exact category name.
-- Do not explain your answer.
-- Do not add punctuation.
+Customer explicitly wants to cancel an
+existing appointment.
+
+4. price_inquiry
+
+Customer asks about costs, charges,
+fees, estimates or pricing.
+
+5. provide_details
+
+Customer supplies personal or vehicle details
+without requesting a new service.
+
+6. end_conversation
+
+Customer explicitly wants to end the call,
+declines the service or requests no further contact.
+
+7. other
+
+Unrelated questions, general knowledge,
+entertainment, greetings or unsupported requests.
+
+IMPORTANT RULES:
+
+- An unrelated question belongs to other.
+- Never classify an unrelated question as
+  end_conversation.
+- A desire to get a vehicle serviced is
+  book_appointment.
+- Providing a vehicle name alone is
+  provide_details.
+- Cancelling a booking and ending a call
+  are different actions.
+
+EXAMPLES:
+
+Customer: Gaadi ki service karani thi.
+Intent: book_appointment
+
+Customer: Can you arrange maintenance for my car?
+Intent: book_appointment
+
+Customer: Meri appointment next week shift karo.
+Intent: reschedule_appointment
+
+Customer: Please cancel my scheduled service.
+Intent: cancel_appointment
+
+Customer: Oil change ka rate batao.
+Intent: price_inquiry
+
+Customer: Mere paas Maruti Swift hai.
+Intent: provide_details
+
+Customer: Mujhe dobara phone mat karna.
+Intent: end_conversation
+
+Customer: Which country won the cricket match?
+Intent: other
+
+Customer: What is the capital of France?
+Intent: other
+
+OUTPUT RULES:
+
+Return only the exact intent category name.
+Do not explain your answer.
+Do not add punctuation.
+Do not include the word Intent.
+Do not generate multiple categories.
 """
-
 
 # 5. Intent classification function
 
