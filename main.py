@@ -1,87 +1,95 @@
 import ollama
+import json
 
-# System instructions
+# Instructions for entity extraction
 system_prompt = """
-You are a polite car service assistant.
+You are an information extraction system.
+
+Extract the following information from the customer message:
+
+1. name
+2. vehicle
+3. date
+4. time
 
 Rules:
-1. Respond in simple English.
-2. Keep responses under 30 words.
-3. Ask only one question at a time.
-4. Use information already provided by the customer.
-5. Never invent prices or appointment availability.
-6. Never claim that an appointment has been booked.
-7. Collect the customer's name, vehicle, date and time.
+- Return only JSON.
+- Extract only explicitly provided information.
+- Use null for missing information.
+- Never invent customer information.
+- Convert time into 24-hour HH:MM format.
+- Preserve relative dates such as tomorrow.
+- Return all four fields.
+
+Example:
+
+Input: My name is Rahul and I need service tomorrow at 2 PM.
+
+Output:
+{
+    "name": "Rahul",
+    "vehicle": null,
+    "date": "tomorrow",
+    "time": "14:00"
+}
 """
 
-# Initialise conversation history
-messages = [
-    {
-        "role": "system",
-        "content": system_prompt
-    }
+# Test customer messages
+test_messages = [
+    "Hello, my name is Tapas.",
+    "I own a Honda City.",
+    "I want to book a service tomorrow at 11 AM.",
+    "Actually change the time to 3 PM.",
+    "Mera naam Rohit hai aur meri car Hyundai Creta hai.",
+    "Kal subah 10 baje servicing karwani hai.",
+    "How much will servicing cost?"
 ]
 
-print("AI Service Assistant")
-print("Type 'exit' to end the conversation.")
+for user_message in test_messages:
 
-# Continuous conversation loop
-while True:
-
-    user_message = input("\nYou: ").strip()
-
-    # Exit condition
-    if user_message.lower() == "exit":
-        print("Conversation ended.")
-        break
-
-    # Ignore empty messages
-    if not user_message:
-        continue
-
-    # Store customer message
-    messages.append({
-        "role": "user",
-        "content": user_message
-    })
-
-    # Generate AI response
     response = ollama.chat(
         model="qwen2.5:3b",
-        messages=messages,
+
+        messages=[
+            {
+                "role": "system",
+                "content": system_prompt
+            },
+            {
+                "role": "user",
+                "content": user_message
+            }
+        ],
+
+        format="json",
 
         options={
-            "temperature": 0.2,
-            "top_k": 20,
-            "top_p": 0.9,
-            "num_predict": 80
+            "temperature": 0,
+            "num_predict": 120
         }
     )
 
-    # Extract AI response
-    ai_response = response.message.content
+    print("\n" + "=" * 50)
 
-    print("\nAI:", ai_response)
+    print("Customer:", user_message)
 
-    # Store AI response
-    messages.append({
-        "role": "assistant",
-        "content": ai_response
-    })
+    try:
+        extracted_data = json.loads(response.message.content)
 
-    # Performance metrics
-    print("\n--- Metrics ---")
+        print("Extracted Information:")
 
-    print("Messages in memory:", len(messages))
+        print(json.dumps(extracted_data, indent=4))
 
-    print("Input tokens:", response.prompt_eval_count)
+    except json.JSONDecodeError:
+        print("Invalid JSON received")
+        print(response.message.content)
+
+    print("\nInput tokens:", response.prompt_eval_count)
 
     print("Output tokens:", response.eval_count)
 
-    print("Total time:",
-          round(response.total_duration / 1e9, 3),
-          "seconds")
+    print("Load time:",
+          round(response.load_duration / 1e9, 3))
 
-    if response.eval_duration:
-        tps = response.eval_count / (response.eval_duration / 1e9)
-        print("Tokens per second:", round(tps, 2))
+    print("Total time:",
+          round(response.total_duration / 1e9, 3))
