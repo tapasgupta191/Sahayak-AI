@@ -1,0 +1,8 @@
+,book_appointment,reschedule_appointment,cancel_appointment,price_inquiry,provide_details,end_conversation,other
+book_appointment,3,0,0,0,1,0,0
+reschedule_appointment,0,4,0,0,0,0,0
+cancel_appointment,0,0,4,0,0,0,0
+price_inquiry,0,0,0,4,0,0,0
+provide_details,0,0,0,0,4,0,0
+end_conversation,0,0,0,0,0,4,0
+other,0,0,0,0,0,2,2
