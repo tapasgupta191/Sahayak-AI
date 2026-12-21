@@ -1,307 +1,208 @@
-import ollama
-import json
 import re
 
+from entity_extractor import (
+    extract_date,
+    extract_time,
+    extract_entities
+)
 
-# 1. Customer state
-
-customer_state = {
-    "name": None,
-    "vehicle": None,
-    "date": None,
-    "time": None
-}
-
-
-# 2. LLM instructions
-
-system_prompt = """
-You are an information extraction system.
-
-Extract only the customer's name and vehicle model.
-
-Rules:
-1. Extract only explicitly mentioned information.
-2. Never invent information.
-3. Return null for missing information.
-4. Preserve the original name and vehicle spelling.
-5. Return only JSON.
-6. Do not extract dates or times.
-
-Required format:
-
-{
-    "name": null,
-    "vehicle": null
-}
-"""
+from state_manager import (
+    new_state,
+    missing_field,
+    get_next_question,
+    update_state
+)
 
 
-# 3. LLM-based extraction
+# 1. Intent routing function
 
-def extract_entities(user_message):
+def route(state, text, classify, extract):
 
-    response = ollama.chat(
-        model="qwen2.5:3b",
+    active = state["active_workflow"] == "booking"
 
-        messages=[
-            {
-                "role": "system",
-                "content": system_prompt
-            },
-            {
-                "role": "user",
-                "content": user_message
-            }
-        ],
+    expected = missing_field(state) if active else None
 
-        format="json",
+    day = extract_date(text)
+    clock = extract_time(text)
 
-        options={
-            "temperature": 0,
-            "num_predict": 80
-        }
+    # 2. Context-aware time recognition
+
+    time_reply = re.fullmatch(
+        r"(?:actually\s+)?"
+        r"(?:(?:change|make)\s+it\s+(?:to\s+)?)?"
+        r"(?:\d{1,2}(?::\d{2})?\s*(?:am|pm)"
+        r"|\d{1,2}:\d{2}"
+        r"|(?:subah|shaam|sham|dopahar|raat)"
+        r"\s+\d{1,2}\s*baje)[.!]?",
+        text.strip(),
+        re.IGNORECASE
     )
 
-    try:
-        data = json.loads(response.message.content)
+    if active and time_reply and clock is not None:
+        intent = "provide_details"
 
-        if isinstance(data, dict):
-            return data
+    else:
+        intent = classify(text)
 
-        return {}
+    print(f"[intent={intent}, waiting_for={expected}]")
 
-    except json.JSONDecodeError:
-        print("Invalid JSON received.")
-        return {}
+    # 3. Pricing enquiry
 
+    if intent == "price_inquiry":
 
-# 4. Rule-based date extraction
+        return (
+            "Exact charges abhi available nahi hain. "
+            + get_next_question(state)
+        ), False
 
-def extract_date(user_message):
+    # 4. End conversation
 
-    text = user_message.lower()
+    if intent == "end_conversation":
 
-    if re.search(r"\bday after tomorrow\b", text):
-        return "day after tomorrow"
+        return (
+            "Dhanyavaad. Conversation yahin khatam karte hain."
+        ), True
 
-    if re.search(r"\b(tomorrow|kal)\b", text):
-        return "tomorrow"
+    # 5. Cancellation
 
-    if re.search(r"\b(today|aaj)\b", text):
-        return "today"
+    if intent == "cancel_appointment":
 
-    return None
+        return (
+            "Existing booking cancel karne ka feature "
+            "abhi available nahi hai. "
+            "Draft hatane ke liye /reset likhein."
+        ), False
 
+    # 6. Rescheduling
 
-# 5. Rule-based time extraction
-
-def extract_time(user_message):
-
-    text = user_message.lower()
-
-    # English time: 8 AM, 3 PM, 10:30 AM
-
-    match = re.search(
-        r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b",
-        text
-    )
-
-    if match:
-
-        hour = int(match.group(1))
-
-        minute = int(match.group(2) or 0)
-
-        period = match.group(3)
-
-        if not 1 <= hour <= 12:
-            return None
-
-        if not 0 <= minute <= 59:
-            return None
-
-        if period == "pm" and hour != 12:
-            hour += 12
-
-        if period == "am" and hour == 12:
-            hour = 0
-
-        return f"{hour:02d}:{minute:02d}"
-
-    # Hinglish time: subah 10 baje
-
-    match = re.search(
-        r"\b(subah|dopahar|shaam|sham|raat)\s+(\d{1,2})\s*baje\b",
-        text
-    )
-
-    if match:
-
-        period = match.group(1)
-
-        hour = int(match.group(2))
-
-        if not 1 <= hour <= 12:
-            return None
-
-        if period in ["dopahar", "shaam", "sham", "raat"]:
-
-            if hour != 12:
-                hour += 12
-
-        if period == "raat" and hour == 12:
-            hour = 0
-
-        return f"{hour:02d}:00"
-
-    # 24-hour format: 15:30
-
-    match = re.search(
-        r"\b([01]\d|2[0-3]):([0-5]\d)\b",
-        text
-    )
-
-    if match:
-        return match.group(0)
-
-    return None
-
-
-# 6. Business-hours validation
-
-def validate_time(time_value):
-
-    if time_value is None:
-        return False
-
-    return "09:00" <= time_value < "18:00"
-
-
-# 7. Update customer details
-
-def update_state(extracted_data, user_message):
-
-    for key in ["name", "vehicle"]:
-
-        value = extracted_data.get(key)
-
-        if not isinstance(value, str):
-            continue
-
-        value = value.strip()
-
-        if value.lower() in ["", "null", "none"]:
-            continue
-
-        if value.lower() in user_message.lower():
-            customer_state[key] = value
-
-    date = extract_date(user_message)
-
-    if date is not None:
-        customer_state["date"] = date
-
-    time_value = extract_time(user_message)
-
-    if time_value is not None:
-
-        if validate_time(time_value):
-            customer_state["time"] = time_value
-
-        else:
-            customer_state["time"] = None
-            return False
-
-    return True
-
-
-# 8. Identify missing fields
-
-def get_next_question():
-
-    if customer_state["name"] is None:
-        return "Aapka naam kya hai?"
-
-    if customer_state["vehicle"] is None:
-        return "Aapki car ka model kya hai?"
-
-    if customer_state["date"] is None:
-        return "Aap kis din servicing karwana chahenge?"
-
-    if customer_state["time"] is None:
-        return "Aap kis time appointment chahenge?"
-
-    return None
-
-
-# 9. Interactive application
-
-print("AI Car Service Assistant")
-print("Type 'exit' to end the conversation.")
-
-while True:
-
-    user_message = input("\nYou: ").strip()
-
-    if user_message.lower() == "exit":
-        print("Conversation ended.")
-        break
-
-    if not user_message:
-        continue
-
-    # LLM extraction
-    extracted_data = extract_entities(user_message)
-
-    print("\nLLM Extracted Data:")
-    print(json.dumps(extracted_data, indent=4))
-
-    # Rule-based extraction
-    print("\nRule-Based Extraction:")
-
-    print("Date:", extract_date(user_message))
-    print("Time:", extract_time(user_message))
-
-    # Update state
-    valid = update_state(extracted_data, user_message)
-
-    print("\nCurrent Customer State:")
-
-    print(json.dumps(customer_state, indent=4))
-
-    # Reject invalid appointment hours
-    if not valid:
-
-        print(
-            "\nAI: Sorry sir, hum 9 AM se 6 PM tak "
-            "open hain. Koi doosra time bataiye."
+    draft_edit = (
+        active
+        and (day or clock)
+        and not re.search(
+            r"\b(existing|confirmed|booked|booking id)\b",
+            text.lower()
         )
-
-        continue
-
-    # Ask for missing details
-    question = get_next_question()
-
-    if question:
-
-        print("\nAI:", question)
-
-        continue
-
-    # Display summary
-
-    print("\n--- Appointment Summary ---")
-
-    print("Name:", customer_state["name"])
-
-    print("Vehicle:", customer_state["vehicle"])
-
-    print("Date:", customer_state["date"])
-
-    print("Time:", customer_state["time"])
-
-    print(
-        "\nAI: Aapki details mil gayi hain. "
-        "Abhi slot availability check karna baaki hai."
     )
+
+    if intent == "reschedule_appointment" and not draft_edit:
+
+        return (
+            "Existing booking ko abhi reschedule "
+            "nahi kar sakte."
+        ), False
+
+    # 7. Invalid model output
+
+    if intent == "invalid_output":
+
+        return (
+            "Samajh nahi aaya. Please dobara batayein."
+        ), False
+
+    # 8. Handle short customer replies
+
+    short_answer = (
+        active
+        and expected in ("name", "vehicle")
+        and len(text.split()) <= 4
+        and "?" not in text
+    )
+
+    # 9. Handle unrelated questions
+
+    if intent == "other" and not (short_answer or draft_edit):
+
+        return (
+            "Main car service mein help kar sakta hoon. "
+            + get_next_question(state)
+        ), False
+
+    # 10. Entity extraction
+
+    details = {}
+
+    if not time_reply and (
+        expected in ("name", "vehicle")
+        or intent in ("provide_details", "book_appointment")
+    ):
+
+        details = extract(text, expected)
+
+        if intent == "other":
+
+            details = {
+                expected: details.get(expected)
+            }
+
+    # 11. Update customer state
+
+    reply = update_state(
+        state,
+        text,
+        details,
+        day,
+        clock
+    )
+
+    return reply, False
+
+
+# 12. Main application
+
+def main():
+
+    from intent_classifier import classify_intent
+
+    state = new_state()
+
+    print("AI Car Service Assistant")
+
+    print("Type /reset to clear the draft.")
+
+    print("Type exit to end the conversation.")
+
+    while True:
+
+        text = input("\nYou: ").strip()
+
+        if not text:
+            continue
+
+        if text.lower() == "exit":
+            break
+
+        if text.lower() == "/reset":
+
+            state = new_state()
+
+            print("Draft cleared.")
+
+            continue
+
+        try:
+
+            reply, finished = route(
+                state,
+                text,
+                classify_intent,
+                extract_entities
+            )
+
+        except (ValueError, ConnectionError) as error:
+
+            print("Check Ollama or retry:", error)
+
+            continue
+
+        print("State:", state)
+
+        print("AI:", reply)
+
+        if finished:
+            break
+
+
+# 13. Run application
+
+if __name__ == "__main__":
+    main()
