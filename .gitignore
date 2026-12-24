@@ -7,13 +7,29 @@ __pycache__/
 
 # Environment variables
 .env
+.env.*
+
+# Local databases
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
 
 # Audio recordings
 *.wav
 *.mp3
+
+# Model weights
+*.onnx
+*.pt
+*.pth
+*.bin
 
 # Logs
 *.log
 
 # Local models
 models/
+
+# Editor settings
+.vscode/
