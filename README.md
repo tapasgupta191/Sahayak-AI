@@ -1,59 +1,110 @@
-# Sahayak | Honda service desk
+# AI-Based Multilingual Chatbot for Welfare Scheme Awareness
 
-Local Windows application for one operator and one voice caller at a time. You can use different customer profiles across calls. This is a standalone demonstration with its own calendar. It does not send orders to Honda or contact a dealership.
+A complete, production-grade conversational assistant designed to help rural beneficiaries in India discover welfare schemes, evaluate eligibility, review document checklists, and resolve queries across low-bandwidth channels (SMS, WhatsApp, and IVR).
 
-## Quick start
+---
 
-Run from the repository root. The app starts with an empty local database. Earlier experiments are in [prototypes](prototypes/). Run one copy at a time.
+## Folder Structure
 
-- Double-click **Start Sahayak.cmd** for English, **Start Hindi.cmd** for Hindi replies or **Start text.cmd** for a keyboard demo without LiveKit or voice models.
-- Open http://127.0.0.1:8000 if the browser does not open. Allow microphone access for voice. End the call before switching to text. Stop the server with Ctrl+C.
-- For a fresh Python 3.11+ environment, activate it and run `python -m pip install -r requirements.txt` from this directory. Dependencies are unpinned. The Windows launcher reuses an active local LiveKit development server or starts %USERPROFILE%/livekit/livekit-server.exe. Browser voice loads the LiveKit JS SDK from jsDelivr. The first voice run needs downloads for Swift and Piper. Qwen 2.5 3B through local Ollama is optional, only for ambiguous service-related inputs in voice mode. No Qwen 3 installation is needed.
-- For a quick walkthrough see [DEMO.md](DEMO.md). For measured results see [evaluation/results.md](evaluation/results.md).
+* `backend/`: FastAPI Python server containing models, database logic, custom NLP translator, eligibility engines, RAG pipeline, and low-bandwidth payload formatters.
+* `frontend/`: Vite-powered React single page application with modern glassmorphism UI, simulation components for voice, SMS interfaces, checklists, and admin panel telemetry.
+* `data/`: Mock dataset containing 15 seeded welfare schemes and FAQs.
+* `tests/`: End-to-end integration and load-testing configurations (Pytest + Locust).
 
-## Design
+---
 
-The browser gets a short-lived access token from FastAPI and sends its microphone track through LiveKit. Python detects speech and starts a tentative Swift transcription during pauses. If speech resumes the provisional result is ignored. Reception collects a name and vehicle. The service layer routes requests, parses dates and checks the local SQLite calendar. Piper synthesizes the response for the browser.
+## Tech Stack & Core Libraries
 
-| File | Responsibility |
-| --- | --- |
-| sahayak.py, access.py, index.html | FastAPI, LiveKit, session handling and browser controls |
-| audio.py, playback.py | Speech detection, recognition, speech synthesis, interruption detection and timing |
-| reception.py, when.py | Profile dialogue, vehicle catalogue and date/time parsing |
-| service.py | Intent rules, optional model fallback, previews and transactional booking tools |
+1. **Backend**: FastAPI, SQLAlchemy, SQLite (default, PostgreSQL compatible).
+2. **AI / ML & RAG**: FAISS (in-memory L2 index), `sentence-transformers` (all-MiniLM-L6-v2), LLMs (Llama-3, Gemma via API/Groq).
+3. **Frontend**: React (Vite), Lucide-React, custom dark-mode CSS styling.
+4. **DevOps**: Docker, Docker-compose, Nginx.
 
-## Optional live interruption
+---
 
-Use a headset and run `python start.py --interrupt` to try speaking during ordinary replies. Eight voiced 20 ms frames in a ten-frame window trigger playback cancellation. Up to 500 ms of recent microphone audio is retained for the next turn. Echo and background voices can trigger false stops. This experiment does not interrupt model computation, booking reviews or sign-off. Standard mode waits for playback to finish. Headset behaviour needs live validation.
+## Deployment & Setup Instructions
 
-## Timing and verification
+### 1. Local Development Setup
 
-Voice mode appends per-turn seconds to turns.csv and prints median and p95 per call. The total measures the interval from the last voiced frame received by the agent to the first nonquiet audio frame queued for output. It excludes remaining network and speaker buffering. Manual selections and replies stopped before the first frame are omitted. The CSV contains durations only.
+#### Backend Setup:
+```bash
+# Navigate to backend directory
+cd backend
 
-Run `python sahayak.py --test` for automated checks. These include temporary SQLite transactions, simulated speech and interruptions, date parsing, multiple explicit AM/PM options on one date, confirmations and HTTP requests. A passing suite does not establish live accuracy.
+# Create virtual environment
+python -m venv venv
+source venv/bin/activate  # On Windows: venv\Scripts\activate
 
-## New customer
+# Install requirements
+pip install -r requirements.txt
 
-- Give your name, then the Honda car model. Say Honda followed by the model or select the model while Listening. Only catalogue entries are accepted. Add missing Honda cars to MODELS in reception.py and restart. The list is a local configuration, not an official catalogue. It cannot verify a vehicle or VIN. Use one vehicle per profile.
-- Say “wrong name” or “wrong model” to correct the readback before saying yes. You can type your details and say yes in text before starting a voice call if pronunciation is difficult. An unfinished text request does not transfer to voice.
-- Try “Book a service day after tomorrow at 11 AM”. Confirming your name does not create a booking. Review the correct name, model, date and time. Type the displayed phrase within 60 seconds, or discard. A token identifies the appointment.
-- Save the private return code from the right panel before ending the session. Keep it private. The code gives access to the history for that profile. End the call, then click New customer to clear the transcript before handing over the screen. Do not share terminal output containing customer details.
+# Create database and build FAISS index
+python -m app.seed_data
 
-## Returning customer
+# Start FastAPI server
+uvicorn app.main:app --reload --port 8000
+```
+API Documentation will be active at: http://localhost:8000/docs
 
-Enter the private code in Returning customer and click Open before starting voice or text. Try “Show my booking history”, “Move token 1 to Monday at 4 PM” or “Cancel token 1”, using your actual number. The code persists across app restarts. A name, a model or a booking number alone cannot reopen a profile. A new profile with the same details has its own history.
+#### Frontend Setup:
+```bash
+# Navigate to frontend directory
+cd frontend
 
-For bookings created in the previous single-profile version, close the app and run `python legacy.py` inside Sahayak on the operator's own laptop. It groups previously unassigned records by their original name and car, preserves their tokens, and prints the private return codes for ALL profiles. This also works for lost codes. Only the trusted local operator should run this. Never share the report. Existing slots remain reserved even before recovery.
+# Install package dependencies
+npm install
 
-## Limits and checks
+# Start Vite dev server
+npm run dev
+```
+Open browser: http://localhost:3000
 
-- Service hours use the PC clock, daily from 9 AM until 6 PM. Exact start times are unique. There is no technician schedule, duration calculation, holiday list, official pricing, phone verification or SMS. History tracks appointment actions, not workshop repair reports.
-- The local database holds names, vehicles, schedules, private codes and booking events in plain text. Protect the laptop and backups. Local development credentials, a shared LiveKit room and browser access are intended for a trusted laptop only. Do not expose these servers publicly or use real customer data for a demo.
-- English and Roman Hinglish inputs work best. Speech recognition can mishear names or dates. The desk uses conversation rules and optional Qwen fallback. Never approve an incorrect preview.
-- Run `python sahayak.py --test` for temporary SQLite, web, dialogue and simulated voice checks. The suite does not operate the microphone, Chrome, LiveKit or real speech models.
+---
 
-## Model recognition update
+### 2. Multi-Container Deployment via Docker Compose
 
-An unclear short answer during the model question can trigger a second Swift decode of the same recording with 200 ms of added silence and different decoding settings. It may add latency. The assistant reads proposed details back before booking. Say “wrong model” or use the on-screen selector before saying yes. A name alone never opens history.
+Build and launch the complete stack:
+```bash
+# In the root directory containing docker-compose.yml
+docker-compose up --build
+```
+* **Frontend UI**: http://localhost:3000
+* **API Endpoints**: http://localhost:8000
 
-If an earlier version saved a misheard model, stop the app, back up sahayak.sqlite3 and run python correct_model.py inside the Sahayak folder. Enter your private code, booking number and correct model. This changes the car for every token in that vehicle profile. Review the list before approving. It does not change appointments, booking numbers or the private code. The operator can recover lost codes with legacy.py in private.
+---
+
+### 3. Deploying to Cloud Platforms
+
+#### Replit Setup:
+1. Import this repository into Replit.
+2. Select "Python" template.
+3. Add environment variables under "Secrets":
+   - `GROQ_API_KEY`: Groq API key for Llama 3 execution.
+4. Run commands `python -m backend.app.seed_data` and start server.
+
+#### Render Deployment:
+1. Create a **Web Service** on Render connecting to your git repository.
+2. For backend, set:
+   - Build Command: `pip install -r backend/requirements.txt && python -m backend.app.seed_data`
+   - Start Command: `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT`
+3. Create a **Static Site** on Render for the frontend:
+   - Build Command: `cd frontend && npm install && npm run build`
+   - Publish Directory: `frontend/dist`
+   - Set environment variable `VITE_BACKEND_URL` to point to your backend Render URL.
+
+#### HuggingFace Spaces:
+1. Create a new Space on HuggingFace, choose **Docker** SDK.
+2. Put the `Dockerfile` and directories at the root, or deploy the backend container as the space endpoint.
+
+---
+
+## Testing Strategy
+* **Unit & End-to-End Tests**: Run `pytest` inside the root or tests folder:
+  ```bash
+  pytest tests/
+  ```
+* **Load Performance Testing**: Run `locust` to evaluate API performance:
+  ```bash
+  locust -f tests/locustfile.py
+  ```
+  Open http://localhost:8089 to start simulating users.
