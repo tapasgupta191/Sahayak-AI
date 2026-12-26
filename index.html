@@ -1,0 +1,222 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,">
+<title>Sahayak • Service desk</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef3f2;color:#14342f;font:16px/1.5 system-ui}
+main{max-width:1080px;margin:auto;padding:4vh 20px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{margin-bottom:22px}h1,h2,p{margin:0}h1{font-size:32px;letter-spacing:-1px}h2{font-size:19px;letter-spacing:-.4px}p{font-size:14px;color:#536c69}
+.grid{display:grid;grid-template-columns:1.4fr 1fr;gap:20px;align-items:start}
+article,aside{border:1px solid #d5e2df;background:white;border-radius:20px;padding:22px;box-shadow:0 6px 16px #0a392408}
+button,input{font:inherit;min-width:0;border:0;border-radius:10px;padding:12px 15px}
+button{background:#056357;color:white;cursor:pointer;font-weight:600;font-size:14px}button:hover{filter:brightness(.94)}
+button:disabled{opacity:.5;cursor:default}input{flex:1;border:1px solid #b1c6c0;width:100%}
+#status{display:block;background:#e3f5ed;border-radius:12px;color:#075546;padding:9px 14px;font-weight:600;font-size:14px}
+#leave{background:#9e3937}#log{height:43vh;min-height:240px;overflow:auto;margin:16px 0;padding:6px 6px 8px 0}
+.bubble{width:fit-content;max-width:90%;background:#eff5f4;border-radius:14px 14px 14px 2px;padding:12px 15px;margin:0 0 12px;overflow-wrap:anywhere}
+.me{background:#135d55;color:white;margin-left:auto;border-radius:14px 14px 2px 14px}
+small{font-size:11px;letter-spacing:.09em;display:block;font-weight:700;margin-bottom:4px}
+#review{background:#fff4dc;border-radius:14px;padding:15px;margin-bottom:12px}#review input{margin:10px 0}
+.light{background:#e6efed;color:#224c45}details{margin-top:18px}summary{font-weight:600;cursor:pointer}
+.entry{padding:13px 0;border-bottom:1px solid #e2eae8}.entry b{font-size:15px}.entry p{font-size:14px;margin-top:4px}
+#history{max-height:35vh;overflow:auto}#bookings{max-height:38vh;overflow:auto}
+footer{margin-top:18px;font-size:13px;color:#526b67}audio{width:100%}
+@media(max-width:760px){.grid{grid-template-columns:1fr}main{padding:18px 12px}header{flex-wrap:wrap}article,aside{padding:16px}#log{height:35vh}}
+#picker{padding:12px;background:#eff5f4;border-radius:12px;margin-bottom:12px}
+#models{font:inherit;padding:10px;flex:1;min-width:0;border:1px solid #b1c6c0;border-radius:8px;background:white}
+</style>
+<main><header><div><h1>Sahayak</h1><p>Honda car service &nbsp; / &nbsp; Local desk</p></div><div>
+<button id="start" disabled>Start voice call</button><button id="leave" hidden>End call</button></div></header>
+<div class="grid"><article>
+<output id="status" role="status">Starting…</output><audio id="audio" autoplay controls hidden></audio>
+<div id="log" role="log"></div>
+<form id="editName" hidden style="margin:0 0 10px"><label for="exactName"><b>Enter or correct your name</b></label>
+<div class="row"><input id="exactName" maxlength="55" required autocomplete="off" placeholder="Name only"><button>Use name</button></div></form>
+<form id="picker" hidden><label for="models"><b>Choose your Honda</b> · Skip repeating the model</label>
+<div class="row"><select id="models" required><option value="">Select a model</option></select><button>Use model</button></div></form>
+<form hidden id="review"><b>Review before saving</b><p id="summary"></p><label>Type <b id="phrase"></b> within 60 seconds
+<input id="typed" autocomplete="off" required></label><div class="row"><button>Confirm change</button><button id="discard" class="light" type="button">Discard</button></div></form>
+<form class="row" id="ask"><input id="line" placeholder="Ask about car service…" maxlength="400" aria-label="Message" required><button id="send">Send</button></form>
+<p id="hint" style="margin-top:12px">Say your name and Honda model. You can also type these details and confirm them before starting voice. Save your return code before leaving.</p>
+</article><aside><div class="row"><h2>Your appointments</h2><button id="refresh" class="light">Refresh</button></div>
+<p id="profile"></p>
+<div id="pass" hidden style="padding:12px;background:#eff5f4;border-radius:10px;margin:12px 0"><b>Private return code</b><p>Save this code to reopen your records. Keep it private.</p><input readonly aria-label="Your private return code" id="code" style="font-family:monospace" onclick="this.select()"></div>
+<form id="restore"><label for="returnCode">Returning customer</label><div class="row"><input id="returnCode" type="password" autocomplete="off" required placeholder="Private return code"><button>Open</button></div></form>
+<button type="button" class="light" style="margin:12px 0" id="clear">New customer · Clear screen</button><div id="bookings"></div>
+<details><summary>Booking history</summary><div id="history"></div></details>
+<details><summary>Things you can ask</summary><p>Is tomorrow at 2 PM free?<br>Book a car service on 20 March 2028 at 11 AM.<br>Move token 1 to Monday at 3 PM.<br>What was my booking yesterday?<br>Cancel booking number 1.<br>Kitna kharcha aayega?</p></details></aside></div>
+<footer>One call at a time · 9 AM to 6 PM · Dates use day/month/year · End a call before typing a new request. Only confirmed changes are saved.</footer></main>
+<script>
+const $=id=>document.getElementById(id);
+let editing=false,pick=null,canPick=false;
+let room=null,preview=null,session='',sdk,voice=false,busy=false,lastState='',timer,initialGreeting=null;
+const statusText=s=>$('status').textContent=s;
+function add(text,me=false){
+ if(!text)return;
+ const div=document.createElement('div');div.className=me?'bubble me':'bubble';
+ const name=document.createElement('small');name.textContent=me?'YOU':'SAHAYAK';
+ div.append(name,document.createTextNode(text));$('log').append(div);$('log').scrollTop=$('log').scrollHeight;return div;
+}
+async function post(url,data={}){
+ const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+ if(!res.ok)throw Error('Server returned '+res.status);return res.json()
+}
+function entry(node,title,body){
+ const div=document.createElement('div');div.className='entry';
+ const b=document.createElement('b'),p=document.createElement('p');b.textContent=title;p.textContent=body;
+ div.append(b,p);node.append(div);
+}
+const stamp=s=>new Date(s.replace(' ','T')).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'});
+async function refresh(){
+ const key=session,x=await post('/records',{session:key});if(session!==key)return x;voice=x.voice;
+ if($('models').options.length===1)for(const m of x.models)$('models').add(new Option(m,m));
+ editing=x.editing;canPick=x.choosing;showPicker();
+ $('profile').textContent=[x.name,x.car].filter(Boolean).join(' · ')||'New customer';
+ $('pass').hidden=!x.code;$('code').value=x.code;$('restore').hidden=!!room||!!x.code||!!preview;
+ $('clear').disabled=!!room||busy&&!!preview;
+ $('bookings').replaceChildren();$('history').replaceChildren();
+ for(const b of x.bookings){
+ const state=b.state==='cancelled'?'Cancelled':new Date(b.slot.replace(' ','T'))<=new Date()?'Past':'Confirmed';
+ entry($('bookings'),'Token ID '+b.token+' · '+state,stamp(b.slot))}
+ for(const e of x.events)entry($('history'),'Token '+e.token+' · '+({book:'Booked',move:'Rescheduled',cancel:'Cancelled'})[e.action]+' on '+stamp(e.happened),(e.action==='move'?stamp(e.before_slot)+' → ':'')+stamp(e.slot));
+ if(!x.bookings.length)$('bookings').textContent='No saved bookings yet.';
+ if(!x.events.length)$('history').textContent='No changes yet.';
+ return x;
+}
+$('clear').onclick=()=>{if(!room&&!busy)location.reload()};
+$('restore').onsubmit=async e=>{
+ e.preventDefault();if(room||busy||preview)return;
+ busy=true;controls();
+ try{const x=await post('/restore',{code:$('returnCode').value.trim()});session=x.session;
+ $('log').replaceChildren();initialGreeting=add(x.greeting);$('returnCode').value='';await refresh();statusText('Records opened')}
+ catch{statusText('Could not open records. Check the private code.')}
+ finally{busy=false;controls()}
+};
+$('refresh').onclick=()=>refresh().catch(()=>statusText('Cannot reach Python.'));
+function showPicker(){
+ $('picker').hidden=!!preview||busy||!canPick||!!(room&&!pick);
+ $('editName').hidden=!!preview||busy||!editing||!!(room&&!pick);
+}
+$('editName').onsubmit=async e=>{
+ e.preventDefault();
+ const customerName=$('exactName').value.trim();
+ if(!customerName||busy||preview||$('editName').hidden)return;
+ if(!/^[\p{L}\p{M} .’'-]+$/u.test(customerName)||!/\p{L}/u.test(customerName)||customerName.split(/\s+/).length>6){
+   statusText('Enter just your name.');return
+ }
+ $('exactName').value='';
+ if(!room){add(customerName,true);await message({customerName});return}
+ const id=pick;pick=null;showPicker();
+ try{await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({pick:id,customerName})),{reliable:true,topic:'service-demo',destinationIdentities:['agent']})}
+ catch{statusText('Name could not be sent. Try again.');pick=id;showPicker()}
+};
+$('picker').onsubmit=async e=>{
+ e.preventDefault();
+ const model=$('models').value;
+ if(!model||busy||preview||$('picker').hidden)return;
+ $('models').value='';
+ if(!room){add('Honda '+model,true);await message({model});return}
+ const id=pick;pick=null;showPicker();
+ try{await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({pick:id,model})),{reliable:true,topic:'service-demo',destinationIdentities:['agent']})}
+ catch{statusText('Selection failed. Say the model or try again.');pick=id;showPicker()}
+};
+function controls(){
+ showPicker();
+ $('clear').disabled=!!room||busy;
+ $('line').disabled=$('send').disabled=!!room||busy||!!preview;
+ $('start').disabled=!sdk||busy||!!preview||!!room;
+}
+function review(data){
+ clearTimeout(timer);preview=data?.id?data:null;$('review').hidden=!preview;$('typed').value='';controls();
+ if(preview){
+ $('summary').textContent=data.answer;$('phrase').textContent=data.phrase;$('typed').focus();
+ if(!room)timer=setTimeout(()=>{review(null);statusText('Preview expired. Nothing changed.')},60000)
+ }
+}
+async function message(data){
+ busy=true;review(null);statusText('Thinking…');
+ try{const x=await post('/message',{...data,session});session=x.ended?'':x.session;add(x.answer);review(x);
+ statusText(x.ended?'Finished':preview?'Review change':'Ready');await refresh()}
+ catch{statusText('Check the server and refresh your records before retrying.')}
+ finally{busy=false;controls();if(!preview)$('line').focus()}
+}
+$('ask').onsubmit=e=>{e.preventDefault();const text=$('line').value.trim();if(!text||room||busy||preview)return;
+ if(!session&&!initialGreeting)$('log').replaceChildren();initialGreeting=null;add(text,true);$('line').value='';message({text})};
+refresh().then(x=>{
+ initialGreeting=add(x.greeting);statusText('Ready for text');
+ if(!voice){$('start').hidden=true;return}
+ const script=document.createElement('script');
+ script.src='https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/dist/livekit-client.umd.min.js';
+ script.onload=()=>{sdk=window.LivekitClient;controls();statusText('Ready')};
+ script.onerror=()=>statusText('Voice library unavailable. Text is ready.');
+ document.head.append(script)
+}).catch(()=>statusText('Could not load local records.'));
+async function finish(message){
+  const r=room; pick=null;canPick=false;editing=false;$('exactName').value='';room=null; lastState='';review(null);session='';$('code').value='';$('pass').hidden=true;
+  $('bookings').replaceChildren();$('history').replaceChildren();$('profile').textContent='';
+  $('review').hidden=$('leave').hidden=$('audio').hidden=true;
+  $('audio').srcObject=null;
+  statusText(message);
+  if(r){r.localParticipant.audioTrackPublications.forEach(pub=>pub.track?.stop()); await r.disconnect().catch(()=>{});}
+  $('start').hidden=false; controls();refresh().catch(()=>{});
+}
+$('leave').onclick=()=>finish('Call ended');
+$('start').onclick=async()=>{
+  $('start').disabled=true;
+  lastState='';
+  if(!session){$('log').replaceChildren();initialGreeting=null}
+  const r=room=new sdk.Room(), E=sdk.RoomEvent;
+  controls();statusText('Connecting…');
+  r.startAudio().catch(()=>{$('audio').hidden=false});
+  let subscribed;
+  const ready=new Promise(resolve=>subscribed=resolve);
+  r.on(E.TrackSubscribed,(track,pub,peer)=>{
+    if(room!==r || peer.identity!=='agent' || track.kind!=='audio') return;
+    track.attach($('audio')); subscribed();
+    $('audio').play().catch(()=>{if(room===r) $('audio').hidden=false});
+  });
+  r.on(E.DataReceived,(bytes,peer,kind,topic)=>{
+    if(room!==r || peer?.identity!=='agent' || topic!=='service-demo') return;
+    const data=JSON.parse(new TextDecoder().decode(bytes));
+    pick=data.pick||null;showPicker();
+    if(data.state==='Thinking')add(data.heard,true);
+    if(data.state==='Speaking'||data.state==='Call error'){
+      const firstGreeting=data.state==='Speaking' && !lastState && !data.heard &&
+        initialGreeting && $('log').lastElementChild===initialGreeting &&
+        initialGreeting.lastChild.textContent===data.answer;
+      if(!firstGreeting)add(data.answer);
+      initialGreeting=null;
+    }
+    if(data.state==='Listening'&&lastState==='Listening'&&data.answer&&$('log').lastElementChild?.lastChild.textContent!==data.answer)add(data.answer);
+    if(data.state==='Speaking')refresh().catch(()=>{});
+    lastState=data.state;statusText(data.state);review(data);
+    if(['Finished','Call error'].includes(data.state)) finish(data.state);
+  });
+  r.on(E.Disconnected,()=>{if(room===r) finish('Disconnected')});
+  r.on(E.ParticipantDisconnected,p=>{if(room===r && p.identity==='agent') finish('Agent left')});
+  try{
+    const response=await fetch('/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session}),signal:AbortSignal.timeout(8000)});
+    if(response.status===409){await finish('Close the other call or wait 45 seconds after a failed connection.');return}
+    if(!response.ok) throw Error('Token request failed');
+    const data=await response.json();session=data.session;
+    await r.connect(data.url,data.token,{autoSubscribe:true});
+    await Promise.race([ready,new Promise((_,reject)=>setTimeout(()=>reject(Error('Agent audio unavailable')),12000))]);
+    if(room!==r)return;
+    $('start').hidden=true; $('leave').hidden=false;
+    statusText('Allow microphone access…');
+    await r.localParticipant.setMicrophoneEnabled(true,{echoCancellation:true,noiseSuppression:true});
+    if(room!==r) {r.localParticipant.audioTrackPublications.forEach(pub=>pub.track?.stop()); await r.disconnect();}
+  }catch(e){if(room===r) finish('Call failed · '+e.name+' · Check mic permission and Python logs.')}
+};
+async function decide(typed){
+  if(!preview)return;
+  if(typed && typed!==preview.phrase){statusText('Type the exact confirmation shown.');return}
+  const id=preview.id;review(null);if(!room){await message({id,typed});return}
+  statusText('Waiting for Python…');
+  try{
+    await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({id,typed})),
+      {reliable:true,topic:'service-demo',destinationIdentities:['agent']});
+  }catch{statusText('Delivery uncertain. Check the terminal before retrying.')}
+}
+$('review').onsubmit=e=>{e.preventDefault();decide($('typed').value)};
+$('discard').onclick=()=>decide('');
+</script></html>

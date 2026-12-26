@@ -33,3 +33,24 @@ models/
 
 # Editor settings
 .vscode/
+
+*.sqlite3*
+__pycache__/
+.venv/
+*.log
+
+turns.csv
+*.db*
+*.env
+*.wav
+evaluation/phase18_*.csv
+*.pyc
+
+*.sqlite*
+*.db*
+.env*
+phase18_*.csv
+*.pem
+*.key
+*.m4a
+*.flac
